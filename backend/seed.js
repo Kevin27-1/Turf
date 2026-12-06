@@ -47,18 +47,6 @@ export async function ensureSlotsForDate(dateStr) {
     const priceDay = settings.price_per_slot_day ?? settings.price_per_slot ?? 1200;
     const priceNight = settings.price_per_slot_night ?? settings.price_per_slot ?? 1500;
 
-    // Automatically align prices for existing available slots:
-    // Morning (6:00 AM to 6:00 PM) -> priceDay
-    // Evening / Night (6:00 PM to 6:00 AM, including 18:00 / 6-7 PM) -> priceNight
-    for (const slot of existingSlots) {
-      if (slot.status === 'available') {
-        const expectedPrice = (slot.start_time >= '06:00' && slot.start_time < '18:00') ? priceDay : priceNight;
-        if (Number(slot.price) !== Number(expectedPrice)) {
-          await query('UPDATE slots SET price = $1 WHERE id = $2', [expectedPrice, slot.id]);
-        }
-      }
-    }
-
     // Collect existing non-available intervals (booked, held, blocked) to prevent duration change collisions
     const lockedIntervals = existingSlots
       .filter(r => r.status && r.status !== 'available')

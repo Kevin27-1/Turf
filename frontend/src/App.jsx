@@ -2296,6 +2296,10 @@ export default function App() {
                   const isDisabled = isBooked || isHeldByOthers || isPast;
                   const isFirstAvailable = firstAvailableSlotId === slot.id;
                   const isHighlighted12am = highlightedSlotTime === slot.start_time && slot.start_time === '00:00';
+                  const defaultDayPrice = Number(publicSettings.price_per_slot_day ?? publicSettings.price_per_slot ?? 1200);
+                  const defaultNightPrice = Number(publicSettings.price_per_slot_night ?? publicSettings.price_per_slot ?? 1500);
+                  const expectedDefaultPrice = (slot.start_time >= '06:00' && slot.start_time < '18:00') ? defaultDayPrice : defaultNightPrice;
+                  const isOfferPrice = Number(slot.price) !== expectedDefaultPrice;
 
                   return (
                     <button
@@ -2308,28 +2312,32 @@ export default function App() {
                           ? 'bg-[#22c55e]/15 border-[#22c55e] ring-2 ring-[#22c55e] shadow-[0_0_12px_rgba(34,197,94,0.3)] animate-pulse'
                           : isDisabled
                             ? 'bg-neutral-950 border-neutral-900 text-neutral-600 cursor-not-allowed select-none opacity-60'
-                            : isHeldByMe
-                              ? 'bg-neutral-900/60 border-[#22c55e] hover:border-[#22c55e] active:scale-[0.97]'
-                              : isFirstAvailable
-                                ? 'bg-neutral-900/50 border-[#22c55e]/60 hover:border-[#22c55e] active:scale-[0.97] ring-1 ring-[#22c55e]/30'
-                                : 'bg-neutral-900/40 border-neutral-800 hover:border-[#22c55e] active:scale-[0.97] hover:bg-[#22c55e]/[0.02]'
+                            : isOfferPrice
+                              ? 'bg-amber-500/10 border-amber-400/70 hover:border-amber-300 hover:bg-amber-500/15 active:scale-[0.97] shadow-[0_0_12px_rgba(245,158,11,0.18)]'
+                              : isHeldByMe
+                                ? 'bg-neutral-900/60 border-[#22c55e] hover:border-[#22c55e] active:scale-[0.97]'
+                                : isFirstAvailable
+                                  ? 'bg-neutral-900/50 border-[#22c55e]/60 hover:border-[#22c55e] active:scale-[0.97] ring-1 ring-[#22c55e]/30'
+                                  : 'bg-neutral-900/40 border-neutral-800 hover:border-[#22c55e] active:scale-[0.97] hover:bg-[#22c55e]/[0.02]'
                       }`}
                     >
                       <span className={`text-[9px] font-bold px-2 py-0.5 self-start mb-3 border ${
                         isDisabled 
                           ? 'bg-neutral-950 border-neutral-900 text-neutral-700' 
-                          : 'bg-neutral-900 border-[#22c55e]/20 text-[#22c55e]'
+                          : isOfferPrice
+                            ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                            : 'bg-neutral-900 border-[#22c55e]/20 text-[#22c55e]'
                       }`}>
                         ₹{slot.price}
                       </span>
                       
                       <span className={`text-base font-black leading-none ${
-                        isDisabled ? 'text-neutral-600' : 'text-white'
+                        isDisabled ? 'text-neutral-600' : isOfferPrice ? 'text-amber-100' : 'text-white'
                       }`}>
                         {formatTime12h(slot.start_time)}
                       </span>
                       <span className={`text-[10px] font-bold mt-1 ${
-                        isDisabled ? 'text-neutral-700' : 'text-neutral-400'
+                        isDisabled ? 'text-neutral-700' : isOfferPrice ? 'text-amber-300/80' : 'text-neutral-400'
                       }`}>
                         to {formatTime12h(slot.end_time)}
                       </span>
@@ -2359,7 +2367,12 @@ export default function App() {
                           Your Hold
                         </span>
                       )}
-                      {!isHighlighted12am && isFirstAvailable && !isDisabled && !isHeldByMe && (
+                      {!isHighlighted12am && isOfferPrice && !isDisabled && !isHeldByMe && (
+                        <span className="absolute top-3 right-3 text-[9px] uppercase font-bold tracking-wider text-amber-300 border border-amber-400/40 px-1 bg-amber-500/15">
+                          Offer
+                        </span>
+                      )}
+                      {!isHighlighted12am && !isOfferPrice && isFirstAvailable && !isDisabled && !isHeldByMe && (
                         <span className="absolute top-3 right-3 text-[9px] uppercase font-bold tracking-wider text-[#22c55e] border border-[#22c55e]/30 px-1 bg-[#22c55e]/10">
                           Available
                         </span>
