@@ -4833,6 +4833,8 @@ function AdminApp() {
   const [calendarDate, setCalendarDate] = useState(getISTTodayDateString());
   const [calendarSlots, setCalendarSlots] = useState([]);
   const [selectedSlotDetails, setSelectedSlotDetails] = useState(null);
+  const [slotOfferPrice, setSlotOfferPrice] = useState('');
+  const [slotPriceMessage, setSlotPriceMessage] = useState('');
 
   // Block Slots tab state
   const [blockDate, setBlockDate] = useState(getISTTodayDateString());
@@ -4875,8 +4877,6 @@ function AdminApp() {
         await fetchCalendarSlots();
       } else if (activeTab === 'block') {
         await fetchBlockSlots();
-      } else if (activeTab === 'pending') {
-        await fetchPendingBalances();
       } else if (activeTab === 'settings') {
         await fetchSettings();
       } else if (activeTab === 'stats') {
@@ -4939,17 +4939,38 @@ function AdminApp() {
     }
   };
 
-  const fetchPendingBalances = async () => {
-    const res = await fetch('/api/admin/bookings?balance_payment_status=pending&booking_status=confirmed', {
-      headers: { 'Authorization': `Bearer ${adminToken}` }
-    });
-    if (!checkAuthStatus(res)) return;
-    if (res.ok) {
+  const updateSlotPrice = async (slotId, priceValue) => {
+    const numericPrice = Number(priceValue);
+    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+      setSlotPriceMessage('Enter a valid price');
+      return;
+    }
+    setActionLoadingId(slotId);
+    setSlotPriceMessage('');
+    try {
+      const res = await fetch(`/api/admin/slots/${slotId}/price`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${adminToken}`
+        },
+        body: JSON.stringify({ price: Math.round(numericPrice) })
+      });
+      if (!checkAuthStatus(res)) return;
       const data = await res.json();
-      const validBookings = (Array.isArray(data) ? data : []).filter(
-        b => Number(b.advance_paid_amount || 0) > 0 && b.booking_status !== 'pending'
-      );
-      setBookings(validBookings);
+      if (res.ok) {
+        setCalendarSlots(prev => prev.map(s => (s.id === slotId ? { ...s, price: data.price } : s)));
+        setSelectedSlotDetails(prev => (prev && prev.id === slotId ? { ...prev, price: data.price } : prev));
+        setSlotOfferPrice(String(data.price));
+        setSlotPriceMessage(`Offer price ₹${data.price} saved`);
+      } else {
+        setSlotPriceMessage(data.error || 'Failed to update price');
+      }
+    } catch (err) {
+      console.error(err);
+      setSlotPriceMessage('Failed to update price');
+    } finally {
+      setActionLoadingId(null);
     }
   };
 
@@ -5287,7 +5308,6 @@ function AdminApp() {
               { id: 'today', label: 'Today\'s Bookings' },
               { id: 'calendar', label: 'Calendar Grid' },
               { id: 'block', label: 'Block Slots' },
-              { id: 'pending', label: 'Pending Balances' },
               { id: 'settings', label: 'Turf Settings' },
               { id: 'stats', label: 'Stats Analytics' }
             ].map(tab => (
@@ -5348,9 +5368,14 @@ function AdminApp() {
                       </div>
                     );
                   }
+                  const totalAdvanceAmount = validBookings.reduce(
+                    (sum, b) => sum + Number(b.advance_paid_amount || 0),
+                    0
+                  );
                   return (
-                    <div className="border border-neutral-900 bg-neutral-950/20 overflow-x-auto">
-                      <table className="w-full text-left text-xs">
+                    <div className="space-y-0">
+                      <div className="border border-neutral-900 bg-neutral-950/20 overflow-x-auto">
+                        <table className="w-full text-left text-xs">
                         <thead>
                           <tr className="border-b border-neutral-900 text-[9px] text-neutral-500 uppercase font-black tracking-widest bg-neutral-950/60">
                             <th className="p-4">Time Block</th>
@@ -5426,6 +5451,15 @@ function AdminApp() {
                       </tbody>
                     </table>
                   </div>
+                      <div className="border border-t-0 border-neutral-900 bg-neutral-950/60 px-4 py-3.5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">
+                          Total Advance Collected ({validBookings.length} {validBookings.length === 1 ? 'Booking' : 'Bookings'})
+                        </span>
+                        <span className="text-base font-black text-[#22c55e] tracking-tight">
+                          ₹{totalAdvanceAmount.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
                 );
               })()}
             </div>
@@ -5476,14 +5510,23 @@ function AdminApp() {
                           return (
                             <button
                               key={slot.id}
-                              onClick={() => setSelectedSlotDetails({ ...slot, booking: hasB })}
+                              onClick={() => {
+                                setSelectedSlotDetails({ ...slot, booking: hasB });
+                                setSlotOfferPrice(String(slot.price || ''));
+                                setSlotPriceMessage('');
+                              }}
                               className={`p-3 border text-left rounded-none transition flex flex-col justify-between cursor-pointer ${borderClass} ${bgClass} ${
                                 isActive ? 'ring-1 ring-white' : ''
                               }`}
                             >
-                              <span className="text-[10px] font-black uppercase tracking-tight block">
-                                {formatTime12h(slot.start_time)}
-                              </span>
+                              <div className="flex items-center justify-between gap-2 w-full">
+                                <span className="text-[10px] font-black uppercase tracking-tight block">
+                                  {formatTime12h(slot.start_time)}
+                                </span>
+                                <span className="text-[10px] font-black text-white">
+                                  ₹{slot.price}
+                                </span>
+                              </div>
                               <span className="text-[8px] uppercase tracking-widest font-extrabold mt-2 block">
                                 {slot.status}
                               </span>
@@ -5511,7 +5554,60 @@ function AdminApp() {
                             {formatTime12h(selectedSlotDetails.start_time)} - {formatTime12h(selectedSlotDetails.end_time)}
                           </h3>
                           <p className="text-[10px] text-neutral-500 font-bold uppercase mt-1">Date: {formatDateDisplayShort(selectedSlotDetails.date)}</p>
+                          <p className="text-xs text-[#22c55e] font-black uppercase mt-1">Slot Price: ₹{selectedSlotDetails.price}</p>
                         </div>
+
+                        {selectedSlotDetails.status !== 'booked' && (
+                          <div className="pt-3 border-t border-neutral-900 space-y-3">
+                            <div>
+                              <span className="text-[9px] text-neutral-500 uppercase font-black tracking-wider block">Set Offer / Custom Price (₹)</span>
+                              <div className="grid grid-cols-3 gap-1.5 mt-2">
+                                {[600, 800, 900, 1000, 1200, 1500].map(preset => (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    disabled={actionLoadingId === selectedSlotDetails.id}
+                                    onClick={() => {
+                                      setSlotOfferPrice(String(preset));
+                                      updateSlotPrice(selectedSlotDetails.id, preset);
+                                    }}
+                                    className={`py-1.5 text-[10px] font-black border transition cursor-pointer ${
+                                      Number(selectedSlotDetails.price) === preset
+                                        ? 'border-[#22c55e] bg-[#22c55e]/15 text-[#22c55e]'
+                                        : 'border-neutral-800 bg-neutral-900/50 text-neutral-300 hover:border-neutral-600'
+                                    }`}
+                                  >
+                                    ₹{preset}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="flex gap-2">
+                              <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                value={slotOfferPrice}
+                                onChange={(e) => setSlotOfferPrice(e.target.value)}
+                                placeholder="Custom ₹"
+                                className="w-full bg-black border border-neutral-800 px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-[#22c55e]"
+                              />
+                              <button
+                                type="button"
+                                disabled={actionLoadingId === selectedSlotDetails.id}
+                                onClick={() => updateSlotPrice(selectedSlotDetails.id, slotOfferPrice)}
+                                className="px-3 py-2 bg-[#22c55e] hover:bg-[#1db252] text-black font-black text-[10px] uppercase tracking-wider whitespace-nowrap cursor-pointer"
+                              >
+                                {actionLoadingId === selectedSlotDetails.id ? 'Saving...' : 'Apply'}
+                              </button>
+                            </div>
+                            {slotPriceMessage && (
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-[#22c55e]">
+                                {slotPriceMessage}
+                              </p>
+                            )}
+                          </div>
+                        )}
 
                         {selectedSlotDetails.status === 'booked' && !selectedSlotDetails.booking && (
                           <div className="pt-3 border-t border-neutral-900 text-xs text-neutral-400">
@@ -5729,64 +5825,6 @@ function AdminApp() {
                     </div>
                   )}
                 </div>
-              </div>
-            )}
-
-            {activeTab === 'pending' && (
-              <div className="space-y-6">
-                <div className="border-b border-neutral-900 pb-5">
-                  <h2 className="text-xl font-black uppercase text-white tracking-tight">Pending Balances</h2>
-                  <p className="text-[10px] text-neutral-500 uppercase tracking-widest mt-1 font-bold">Collect balances on game dates</p>
-                </div>
-
-                {bookings.length === 0 ? (
-                  <div className="border border-neutral-900 p-10 bg-neutral-950/20 text-center uppercase tracking-wide">
-                    <p className="text-xs font-bold text-neutral-400">All Balances Paid</p>
-                    <p className="text-[9px] text-neutral-600 mt-1">There are no pending balances recorded</p>
-                  </div>
-                ) : (
-                  <div className="border border-neutral-900 bg-neutral-950/20 overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-neutral-900 text-[9px] text-neutral-500 uppercase font-black tracking-widest bg-neutral-950/60">
-                          <th className="p-4">Play Date</th>
-                          <th className="p-4">Time Block</th>
-                          <th className="p-4">Customer Details</th>
-                          <th className="p-4 text-center">Remaining Balance</th>
-                          <th className="p-4 text-right">Quick Collection</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-neutral-900/60 font-medium text-neutral-300">
-                        {bookings.map(b => (
-                          <tr key={b.id} className="hover:bg-neutral-950/40 transition">
-                            <td className="p-4 text-white font-extrabold">
-                              {formatDateDisplayShort(b.date)}
-                            </td>
-                            <td className="p-4 font-black">
-                              {formatTime12h(b.start_time)} - {formatTime12h(b.end_time)}
-                            </td>
-                            <td className="p-4">
-                              <span className="text-white font-bold uppercase block">{b.customer_name}</span>
-                              <span className="text-neutral-500 text-[10px] mt-0.5 block">{b.customer_phone}</span>
-                            </td>
-                            <td className="p-4 text-center font-extrabold text-amber-500 text-sm">
-                              ₹{b.balance_amount}
-                            </td>
-                            <td className="p-4 text-right">
-                              <button
-                                disabled={actionLoadingId === b.id}
-                                onClick={() => requestBalancePaid(b.id)}
-                                className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-extrabold text-[9px] uppercase tracking-wider rounded-none cursor-pointer"
-                              >
-                                {actionLoadingId === b.id ? 'Updating...' : 'Collect Cash'}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
               </div>
             )}
 

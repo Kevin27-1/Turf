@@ -1584,6 +1584,33 @@ app.post('/api/admin/slots/unblock', authenticateAdmin, async (req, res) => {
   }
 });
 
+// PUT /api/admin/slots/:id/price (Set custom offer price for a specific slot)
+app.put('/api/admin/slots/:id/price', authenticateAdmin, async (req, res) => {
+  const { id } = req.params;
+  const { price } = req.body;
+  const numericPrice = Number(price);
+
+  if (!id || !Number.isFinite(numericPrice) || numericPrice <= 0) {
+    return res.status(400).json({ error: 'Please provide a valid positive price' });
+  }
+
+  try {
+    const slotRes = await query('SELECT id, status FROM slots WHERE id = $1', [id]);
+    if (slotRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Slot not found' });
+    }
+    if (slotRes.rows[0].status === 'booked') {
+      return res.status(400).json({ error: 'Cannot change price of an already booked slot' });
+    }
+
+    await query('UPDATE slots SET price = $1 WHERE id = $2', [Math.round(numericPrice), id]);
+    res.json({ success: true, id, price: Math.round(numericPrice) });
+  } catch (err) {
+    console.error('Failed to update slot price:', err);
+    res.status(500).json({ error: 'Failed to update slot price' });
+  }
+});
+
 // GET /api/admin/stats
 app.get('/api/admin/stats', authenticateAdmin, async (req, res) => {
   try {
