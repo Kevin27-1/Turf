@@ -611,7 +611,16 @@ app.post('/api/auth/reset-password', async (req, res) => {
 });
 
 // Revert slots that have been held longer than 10 minutes or orphaned back to available
-async function revertExpiredHolds() {
+let lastHoldRevertAt = 0;
+const HOLD_REVERT_COOLDOWN_MS = 30 * 1000;
+
+async function revertExpiredHolds(force = false) {
+  const nowMs = Date.now();
+  if (!force && nowMs - lastHoldRevertAt < HOLD_REVERT_COOLDOWN_MS) {
+    return;
+  }
+  lastHoldRevertAt = nowMs;
+
   try {
     const now = new Date().toISOString();
     await query(
@@ -624,9 +633,6 @@ async function revertExpiredHolds() {
       "DELETE FROM bookings WHERE (booking_status = 'pending' OR advance_paid_amount = 0 OR advance_paid_amount IS NULL) AND booking_status NOT IN ('confirmed', 'completed', 'cancelled') AND created_at < $1",
       [fifteenMinutesAgo]
     );
-
-    // Self-healing: Reconcile any orphaned 'booked' slots that have NO confirmed booking
-    await reconcileOrphanedBookedSlots();
   } catch (err) {
     console.error('[HOLD EXPIRE ERROR] Failed to automatically revert expired slot holds:', err);
   }
@@ -666,8 +672,9 @@ async function reconcileOrphanedBookedSlots() {
   }
 }
 
-// Clean up expired holds and reconcile orphaned slots every minute in the background
-setInterval(revertExpiredHolds, 60000);
+// Clean up expired holds every minute and reconcile orphaned slots every 30 minutes
+setInterval(() => revertExpiredHolds(false), 60000);
+setInterval(reconcileOrphanedBookedSlots, 30 * 60 * 1000);
 
 // GET /api/slots?date=YYYY-MM-DD
 app.get('/api/slots', async (req, res) => {
@@ -837,7 +844,7 @@ app.post('/api/bookings/hold', authenticateUser, async (req, res) => {
 
   try {
     // 1. Revert any expired holds before trying to acquire ours
-    await revertExpiredHolds();
+    await revertExpiredHolds(true);
 
     const heldUntil = new Date(Date.now() + 10 * 60 * 1000).toISOString(); // 10 minutes hold
     const now = new Date().toISOString();
@@ -1544,7 +1551,7 @@ app.post('/api/admin/slots/block', authenticateAdmin, async (req, res) => {
   }
 
   try {
-    await revertExpiredHolds();
+    await revertExpiredHolds(true);
     let blockedCount = 0;
     await withTransaction(async (txQuery) => {
       for (const slotId of slot_ids) {
@@ -1568,7 +1575,7 @@ app.post('/api/admin/slots/unblock', authenticateAdmin, async (req, res) => {
   }
 
   try {
-    await revertExpiredHolds();
+    await revertExpiredHolds(true);
     let unblockedCount = 0;
     await withTransaction(async (txQuery) => {
       for (const slotId of slot_ids) {

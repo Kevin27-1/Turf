@@ -1,8 +1,22 @@
 import { query } from './db.js';
 import crypto from 'crypto';
 
+// Short-lived in-memory cache of dates that have already been verified/seeded
+// Prevents redundant 24-slot + settings reads on every /api/slots request
+const seededDatesCache = new Map();
+const SEED_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export function clearSeededDatesCache() {
+  seededDatesCache.clear();
+}
+
 export async function ensureSlotsForDate(dateStr) {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return 0;
+
+  const cachedAt = seededDatesCache.get(dateStr);
+  if (cachedAt && Date.now() - cachedAt < SEED_CACHE_TTL_MS) {
+    return 0;
+  }
 
   try {
     const existingSlotsRes = await query('SELECT id, start_time, price, status FROM slots WHERE date = $1', [dateStr]);
@@ -92,6 +106,7 @@ export async function ensureSlotsForDate(dateStr) {
       );
       addedCount++;
     }
+    seededDatesCache.set(dateStr, Date.now());
     return addedCount;
   } catch (err) {
     console.error(`Failed to ensure slots for ${dateStr}:`, err.message);
@@ -100,6 +115,7 @@ export async function ensureSlotsForDate(dateStr) {
 }
 
 export async function seedSlots() {
+  clearSeededDatesCache();
   console.log('Starting slots seeding...');
   let totalSeeded = 0;
 

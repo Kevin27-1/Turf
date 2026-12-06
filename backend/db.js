@@ -504,9 +504,17 @@ export const query = async (text, params = []) => {
         const graceTime = params[1] || new Date(Date.now() - 15 * 60 * 1000).toISOString();
 
         const slotsSnap = await firestoreDb.collection('slots')
-          .where('status', '==', 'booked')
+          .where('date', '>=', targetDate)
           .get();
-        const bookingsSnap = await firestoreDb.collection('bookings').get();
+
+        const bookedSlots = slotsSnap.docs.filter(doc => doc.data().status === 'booked');
+        if (bookedSlots.length === 0) {
+          return { rows: [] };
+        }
+
+        const bookingsSnap = await firestoreDb.collection('bookings')
+          .where('slot.date', '>=', targetDate)
+          .get();
 
         const activeSlotIds = new Set();
         bookingsSnap.docs.forEach(doc => {
@@ -519,9 +527,9 @@ export const query = async (text, params = []) => {
         });
 
         const orphanedSlots = [];
-        slotsSnap.docs.forEach(doc => {
+        bookedSlots.forEach(doc => {
           const data = doc.data();
-          if (data.date >= targetDate && !activeSlotIds.has(doc.id)) {
+          if (!activeSlotIds.has(doc.id)) {
             orphanedSlots.push({ id: doc.id, date: data.date, start_time: data.start_time });
           }
         });
@@ -1095,7 +1103,9 @@ export const query = async (text, params = []) => {
 
       // 11i. SELECT bookings join slots join users WHERE s.date = $1 (Today's Bookings)
       if (trimmedText.includes('FROM bookings') && (trimmedText.includes('s.date = $1') || trimmedText.includes('date = $1'))) {
-        const snap = await firestoreDb.collection('bookings').get();
+        const snap = await firestoreDb.collection('bookings')
+          .where('slot.date', '==', params[0])
+          .get();
         const rows = [];
         for (const doc of snap.docs) {
           const data = doc.data();
@@ -1300,6 +1310,27 @@ export const query = async (text, params = []) => {
         return { rows: [] };
       }
 
+      // 11x. Admin stats query (bounded by s.date >= $1)
+      if (trimmedText.includes('FROM bookings b') && trimmedText.includes("WHERE b.booking_status != 'pending'") && trimmedText.includes('AND s.date >=')) {
+        const snap = await firestoreDb.collection('bookings')
+          .where('slot.date', '>=', params[0])
+          .get();
+        return {
+          rows: snap.docs
+            .map(d => d.data())
+            .filter(d => ['confirmed', 'completed', 'cancelled'].includes(d.booking_status))
+            .map(data => ({
+              total_amount: data.total_amount,
+              advance_paid_amount: data.advance_paid_amount,
+              balance_amount: data.balance_amount,
+              booking_status: data.booking_status,
+              balance_payment_status: data.balance_payment_status,
+              device_type: data.device_type,
+              date: data.slot?.date
+            }))
+        };
+      }
+
       // 11n. SELECT bookings for stats (excluding pending)
       if (trimmedText.includes('FROM bookings b') && (trimmedText.includes("booking_status") || trimmedText.includes("s.date"))) {
         const snap = await firestoreDb.collection('bookings').get();
@@ -1318,25 +1349,6 @@ export const query = async (text, params = []) => {
           })
           .filter(b => Number(b.advance_paid_amount || 0) > 0 && ['confirmed', 'completed'].includes(b.booking_status));
         return { rows };
-      }
-
-      // 11x. Admin stats query
-      if (trimmedText.includes('FROM bookings b') && trimmedText.includes('WHERE b.booking_status != \'pending\'') && trimmedText.includes('AND s.date >=')) {
-        const snap = await firestoreDb.collection('bookings').where('booking_status', 'in', ['confirmed', 'completed', 'cancelled']).get();
-        return {
-          rows: snap.docs
-            .map(d => d.data())
-            .filter(d => d.slot?.date >= params[0])
-            .map(data => ({
-              total_amount: data.total_amount,
-              advance_paid_amount: data.advance_paid_amount,
-              balance_amount: data.balance_amount,
-              booking_status: data.booking_status,
-              balance_payment_status: data.balance_payment_status,
-              device_type: data.device_type,
-              date: data.slot?.date
-            }))
-        };
       }
 
       // 12. Transaction markers
