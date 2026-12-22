@@ -5125,6 +5125,31 @@ function AdminApp() {
     }
   };
 
+  const cancelAndReleaseBooking = async (bookingId) => {
+    setActionLoadingId(bookingId);
+    try {
+      const res = await fetch(`/api/admin/bookings/${bookingId}/cancel-release`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${adminToken}` }
+      });
+      if (!checkAuthStatus(res)) return;
+      if (res.ok) {
+        await loadTabData();
+        if (selectedSlotDetails && selectedSlotDetails.booking && selectedSlotDetails.booking.id === bookingId) {
+          setSelectedSlotDetails({
+            ...selectedSlotDetails,
+            status: 'available',
+            booking: null
+          });
+        }
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
   const requestBalancePaid = (bookingId) => {
     setAdminConfirmModal({
       title: 'Collect Balance Payment',
@@ -5152,6 +5177,16 @@ function AdminApp() {
       actionText: 'Mark No-Show',
       color: 'red',
       onConfirm: () => markNoShow(bookingId)
+    });
+  };
+
+  const requestCancelAndRelease = (bookingId) => {
+    setAdminConfirmModal({
+      title: 'Cancel & Make Slot Available',
+      message: 'This will cancel the booking and immediately make the slot available for other players to book.',
+      actionText: 'Cancel & Free Slot',
+      color: 'red',
+      onConfirm: () => cancelAndReleaseBooking(bookingId)
     });
   };
 
@@ -5456,6 +5491,13 @@ function AdminApp() {
                                   >
                                     No-Show
                                   </button>
+                                  <button
+                                    disabled={actionLoadingId === b.id}
+                                    onClick={() => requestCancelAndRelease(b.id)}
+                                    className="px-2 py-1 bg-neutral-800 hover:bg-red-600 text-white font-extrabold text-[9px] uppercase tracking-wider rounded-none cursor-pointer border border-neutral-700"
+                                  >
+                                    Cancel & Free
+                                  </button>
                                 </>
                               )}
                             </td>
@@ -5677,6 +5719,13 @@ function AdminApp() {
                                     className="py-2 px-3 bg-red-650 hover:bg-red-800 text-white font-bold text-[9px] uppercase tracking-wider cursor-pointer"
                                   >
                                     No-Show
+                                  </button>
+                                  <button
+                                    disabled={actionLoadingId === selectedSlotDetails.id}
+                                    onClick={() => requestCancelAndRelease(selectedSlotDetails.booking.id)}
+                                    className="py-2 px-3 bg-neutral-800 hover:bg-red-600 text-white font-bold text-[9px] uppercase tracking-wider border border-neutral-700 cursor-pointer"
+                                  >
+                                    Cancel & Free
                                   </button>
                                 </>
                               )}

@@ -1543,6 +1543,31 @@ app.post('/api/admin/bookings/:id/no-show', authenticateAdmin, async (req, res) 
   }
 });
 
+// POST /api/admin/bookings/:id/cancel-release
+app.post('/api/admin/bookings/:id/cancel-release', authenticateAdmin, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const bookingRes = await query('SELECT id, slot_id, booking_status FROM bookings WHERE id = $1', [id]);
+    if (bookingRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+    const booking = bookingRes.rows[0];
+    await withTransaction(async (txQuery) => {
+      await txQuery("UPDATE bookings SET booking_status = $1 WHERE id = $2", ['cancelled', id]);
+      if (booking.slot_id) {
+        await txQuery(
+          "UPDATE slots SET status = 'available', held_until = NULL, held_by_user_id = NULL WHERE id = $1",
+          [booking.slot_id]
+        );
+      }
+    });
+    res.json({ success: true, message: 'Booking cancelled and slot made available' });
+  } catch (err) {
+    console.error('Failed to cancel booking and release slot:', err);
+    res.status(500).json({ error: 'Failed to cancel booking and release slot' });
+  }
+});
+
 // POST /api/admin/slots/block
 app.post('/api/admin/slots/block', authenticateAdmin, async (req, res) => {
   const { slot_ids } = req.body;
